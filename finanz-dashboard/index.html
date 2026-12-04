@@ -233,6 +233,7 @@
         <button class="btn ghost" id="btnInstall" hidden>📲 App installieren</button>
         <button class="btn ghost" id="btnDemo">Demo-Daten</button>
         <button class="btn ghost" id="btnClear" hidden>Daten löschen</button>
+        <button class="btn ghost" id="btnSync" title="Mit deinen anderen Geräten abgleichen">☁️ Sync</button>
         <button class="btn" id="btnImport">＋ Importieren</button>
       </div>
       <div class="filters" id="filters" hidden>
@@ -385,6 +386,38 @@
   </div>
 </dialog>
 
+<dialog id="syncDlg">
+  <div class="dlg">
+    <div class="dlg-head"><h2>☁️ Geräte synchronisieren</h2><button class="x" id="syncClose" title="Schließen">✕</button></div>
+    <div id="syncSetup">
+      <p class="note" style="margin-top:0">Deine Buchungen werden <b>auf diesem Gerät mit deinem Passwort verschlüsselt</b> und als geheime Datei („Secret Gist“) in deinem GitHub-Konto abgelegt. Ohne dein Passwort kann niemand sie lesen, auch GitHub nicht. Richte auf jedem Gerät denselben Schlüssel und dasselbe Passwort ein.</p>
+      <ol class="note" style="padding-left:18px">
+        <li>Einmalig einen GitHub-Zugangsschlüssel erstellen: <a href="https://github.com/settings/tokens/new?scopes=gist&description=Finanz-Dashboard%20Sync" target="_blank" rel="noopener">diesen Link öffnen</a>. Nur das Häkchen <b>„gist“</b> ist gesetzt. Ablaufdatum wählen, unten auf <b>„Generate token“</b> und den Schlüssel (beginnt mit <code>ghp_</code>) kopieren.</li>
+        <li>Den Schlüssel hier einfügen und ein Sync-Passwort festlegen. Auf weiteren Geräten verwendest du denselben Schlüssel und dasselbe Passwort.</li>
+      </ol>
+      <div class="mapgrid" style="grid-template-columns:1fr 1fr">
+        <label style="grid-column:1/-1">GitHub-Zugangsschlüssel <input id="syToken" type="password" autocomplete="off" placeholder="ghp_…"></label>
+        <label>Sync-Passwort <input id="syPw" type="password" autocomplete="new-password"></label>
+        <label>Passwort wiederholen <input id="syPw2" type="password" autocomplete="new-password"></label>
+      </div>
+      <label class="note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="syRemember" checked> Passwort auf diesem Gerät merken (dann gleicht die App beim Öffnen automatisch ab)</label>
+      <p class="note">⚠️ Das Passwort kann nicht wiederhergestellt werden. Vergisst du es, sind die Sync-Daten unlesbar. Deine Daten auf den Geräten bleiben aber erhalten.</p>
+      <div class="row-end"><button class="btn" id="syConnect">Verbinden &amp; synchronisieren</button></div>
+    </div>
+    <div id="syncOn" hidden>
+      <p class="note" style="margin-top:0" id="syStatus"></p>
+      <div id="syPwRow" class="mapgrid" style="grid-template-columns:1fr" hidden>
+        <label>Sync-Passwort <input id="syPwAsk" type="password" autocomplete="current-password"></label>
+      </div>
+      <div class="row-end">
+        <button class="btn ghost" id="syDisconnect">Sync auf diesem Gerät trennen</button>
+        <button class="btn" id="syNow">Jetzt synchronisieren</button>
+      </div>
+      <p class="note">Trennen entfernt nur Schlüssel und Passwort von diesem Gerät. Die verschlüsselte Datei bei GitHub und deine Buchungen hier bleiben erhalten.</p>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -474,7 +507,8 @@ function load(){
   // ältere Daten: bisher pauschale „Einnahmen“ in die neuen Einnahmen-Kategorien einsortieren
   let n=0; TX.forEach(t=>{ if(t.cat==='einnahmen'&&t.amt>0){ const c=categorize(t.desc,t.amt); if(c!=='einnahmen'){ t.cat=c; n++; } } }); if(n) save();
 }
-function save(){ try{ localStorage.setItem('ausgaben.tx',JSON.stringify(TX)); localStorage.setItem('ausgaben.rules',JSON.stringify(RULESX)); }catch(e){ toast('Hinweis: Browser-Speicher nicht verfügbar. Daten gehen beim Schließen verloren.'); } }
+function save(fromSync){ try{ localStorage.setItem('ausgaben.tx',JSON.stringify(TX)); localStorage.setItem('ausgaben.rules',JSON.stringify(RULESX)); }catch(e){ toast('Hinweis: Browser-Speicher nicht verfügbar. Daten gehen beim Schließen verloren.'); }
+  if(!fromSync && typeof scheduleSync==='function') scheduleSync(); }
 
 /* ---------- parsing ---------- */
 function parseCSV(t,d){
@@ -622,7 +656,7 @@ function buildTx(){
     if(sign==='pos') v=-v;
     v=Math.round(v*100)/100;
     const desc=(dcols.map(j=>(r[j]||'').trim()).filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,260))||'(ohne Beschreibung)';
-    out.push({id:uid(),date:d,amt:v,desc,src,cat:categorize(desc,v)});
+    out.push({id:uid(),date:d,amt:v,desc,src,cat:categorize(desc,v),added:Date.now()});
   }
   return out;
 }
@@ -907,8 +941,10 @@ $('#kpis').onclick=e=>{
 };
 $('#dlgClose').onclick=()=>{ queue=[]; cur=null; $('#imp').close(); };
 $('#btnClear').onclick=()=>{
-  if(!confirm('Alle importierten Buchungen und gemerkten Kategorie-Regeln aus diesem Browser löschen?')) return;
-  TX=[]; RULESX={}; state.from=state.to=null; state.preset='all'; state.hidden.clear(); state.tableCat=null; save(); render();
+  if(!confirm(syncCfg()
+      ? 'Alle Buchungen und Kategorie-Regeln löschen – auf diesem Gerät UND in der Sync-Datei (also auf allen verbundenen Geräten beim nächsten Abgleich)?'
+      : 'Alle importierten Buchungen und gemerkten Kategorie-Regeln aus diesem Browser löschen?')) return;
+  TX=[]; RULESX={}; localStorage.setItem('ausgaben.resetAt',String(Date.now())); state.from=state.to=null; state.preset='all'; state.hidden.clear(); state.tableCat=null; save(); render();
 };
 $('#file').onchange=async e=>{ const files=[...e.target.files]; e.target.value='';
   startQueue(await Promise.all(files.map(async f=>({name:f.name,text:await readFile(f)})))); };
@@ -939,8 +975,8 @@ document.addEventListener('click',e=>{
 $('#txBody').onchange=e=>{
   const s=e.target.closest('.catsel'); if(!s) return;
   const t=TX.find(x=>x.id===s.dataset.id); if(!t) return;
-  const v=s.value, k=mkey(t.desc); t.cat=v; let n=0;
-  if(k){ RULESX[k]=v; TX.forEach(x=>{ if(x!==t&&mkey(x.desc)===k&&x.cat!==v){ x.cat=v; n++; } }); }
+  const v=s.value, k=mkey(t.desc), now=Date.now(); t.cat=v; t.m=now; let n=0;
+  if(k){ RULESX[k]=v; TX.forEach(x=>{ if(x!==t&&mkey(x.desc)===k&&x.cat!==v){ x.cat=v; x.m=now; n++; } }); }
   save(); render();
   toast(n?`${CATS[v].name}: auch ${n} weitere Buchung(en) von „${k}“ angepasst`:`Kategorie geändert: ${CATS[v].name}`);
 };
@@ -959,7 +995,7 @@ $('#bkLoad').onchange=async e=>{
     const d=JSON.parse(await f.text());
     if(!Array.isArray(d.tx)) throw 0;
     const clean=d.tx.filter(t=>t&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)&&typeof t.amt==='number'&&typeof t.desc==='string')
-      .map(t=>({id:String(t.id||uid()),date:t.date,amt:t.amt,desc:t.desc,src:String(t.src||'Backup'),cat:CATS[t.cat]?t.cat:'sonstiges'}));
+      .map(t=>({id:String(t.id||uid()),date:t.date,amt:t.amt,desc:t.desc,src:String(t.src||'Backup'),cat:CATS[t.cat]?t.cat:'sonstiges',added:Date.now(),...(t.m?{m:+t.m}:{})}));
     if(d.rules&&typeof d.rules==='object') for(const [k,v] of Object.entries(d.rules)) if(CATS[v]) RULESX[k]=v;
     const {added,dup}=merge(clean); save(); $('#imp').close(); render();
     toast(`Backup eingelesen: ${added} Buchungen`+(dup?` · ${dup} schon vorhanden`:''));
@@ -979,7 +1015,141 @@ if('serviceWorker' in navigator && location.protocol!=='file:') navigator.servic
 // Browser bitten, die Daten nicht automatisch zu löschen (v. a. wichtig auf dem iPhone)
 if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
-load(); render();
+/* ---------- verschlüsselter Sync über ein geheimes GitHub-Gist ----------
+   Inhalt wird lokal mit AES-256-GCM verschlüsselt (Schlüssel per PBKDF2-SHA256 aus dem Passwort).
+   GitHub sieht nur Chiffretext. Zusammenführen: Buchungen per id (neuere Änderung gewinnt),
+   gleiche Buchungen aus doppeltem Import werden erkannt; "Daten löschen" wirkt über resetAt geräteübergreifend. */
+const SYNC_FILE='finanz-dashboard.sync.json', PBKDF2_ITER=310000;
+const syncCfg=()=>{ try{ const c=JSON.parse(localStorage.getItem('ausgaben.sync')||'null'); return c&&c.token?c:null; }catch(_){ return null; } };
+const setSyncCfg=c=>{ if(c) localStorage.setItem('ausgaben.sync',JSON.stringify(c)); else localStorage.removeItem('ausgaben.sync'); updateSyncBtn(); };
+let syncPw=null, syncBusy=false, syncTimer=null;
+const b64=buf=>{ const b=new Uint8Array(buf); let s=''; for(let i=0;i<b.length;i+=0x8000) s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000)); return btoa(s); };
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function pipeBytes(bytes,stream){ return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer()); }
+async function deriveKey(pw,salt,iter){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function encryptPayload(obj,pw){
+  let bytes=new TextEncoder().encode(JSON.stringify(obj)); const gz=typeof CompressionStream!=='undefined';
+  if(gz) bytes=await pipeBytes(bytes,new CompressionStream('gzip'));
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await deriveKey(pw,salt,PBKDF2_ITER),bytes);
+  return JSON.stringify({app:'finanz-dashboard',v:1,kdf:'PBKDF2-SHA256',iter:PBKDF2_ITER,cipher:'AES-256-GCM',gz,salt:b64(salt),iv:b64(iv),data:b64(ct),updated:new Date().toISOString()});
+}
+async function decryptPayload(text,pw){
+  const f=JSON.parse(text);
+  let bytes;
+  try{ bytes=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(f.iv)},await deriveKey(pw,unb64(f.salt),f.iter),unb64(f.data))); }
+  catch(_){ throw new Error('WRONG_PW'); }
+  if(f.gz) bytes=await pipeBytes(bytes,new DecompressionStream('gzip'));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+async function gh(path,token,opts={}){
+  const r=await fetch('https://api.github.com'+path,{...opts,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',...(opts.body?{'Content-Type':'application/json'}:{})}});
+  if(r.status===401) throw new Error('BAD_TOKEN');
+  if(r.status===404) throw new Error('NOT_FOUND');
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+async function findGist(token){
+  for(let page=1;page<=10;page++){
+    const list=await gh(`/gists?per_page=100&page=${page}`,token);
+    const g=list.find(x=>x.files&&x.files[SYNC_FILE]); if(g) return g.id;
+    if(list.length<100) return null;
+  }
+  return null;
+}
+async function readGistFile(gistId,token){
+  const g=await gh('/gists/'+gistId,token); const f=g.files&&g.files[SYNC_FILE]; if(!f) return null;
+  if(!f.truncated) return f.content;
+  const r=await fetch(f.raw_url); if(!r.ok) throw new Error('HTTP '+r.status); return r.text();
+}
+function mergeRemote(remote){
+  const localReset=+(localStorage.getItem('ausgaben.resetAt')||0), remoteReset=+(remote.resetAt||0);
+  if(remoteReset>localReset){ TX=TX.filter(t=>(t.added||0)>remoteReset); RULESX={}; localStorage.setItem('ausgaben.resetAt',String(remoteReset)); }
+  TX=TX.filter(t=>!t.demo);
+  if(localReset>remoteReset) return 0;   // hier wurde nach dem Stand der Sync-Datei gelöscht → hochladen, nicht zurückholen
+  {
+    const byId=new Map(TX.map(t=>[t.id,t]));
+    const key=t=>t.date+'|'+t.amt+'|'+t.desc; const cnt={}; TX.forEach(t=>{ const k=key(t); cnt[k]=(cnt[k]||0)+1; });
+    let added=0;
+    for(const r of (remote.tx||[])){
+      if(!r||!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||typeof r.amt!=='number'||typeof r.desc!=='string') continue;
+      if(!CATS[r.cat]) r.cat='sonstiges';
+      const l=byId.get(r.id);
+      if(l){ if((r.m||0)>(l.m||0)) Object.assign(l,r); continue; }
+      const k=key(r); if(cnt[k]>0){ cnt[k]--; continue; }       // dieselbe Buchung auf beiden Geräten importiert
+      TX.push(r); byId.set(r.id,r); added++;
+    }
+    for(const [k,v] of Object.entries(remote.rules||{})) if(CATS[v]&&!(k in RULESX)) RULESX[k]=v;
+    TX.sort((a,b)=>b.date.localeCompare(a.date));
+    return added;
+  }
+  return 0;
+}
+async function runSync({interactive=false}={}){
+  const cfg=syncCfg(); if(!cfg||syncBusy) return;
+  const pw=syncPw||cfg.pw; if(!pw){ if(interactive) openSyncDlg(true); return; }
+  syncBusy=true; updateSyncBtn('⏳ Sync …');
+  try{
+    let gistId=cfg.gistId||await findGist(cfg.token), added=0;
+    if(gistId){
+      let text=null; try{ text=await readGistFile(gistId,cfg.token); }catch(e){ if(e.message!=='NOT_FOUND') throw e; gistId=await findGist(cfg.token); if(gistId) text=await readGistFile(gistId,cfg.token); }
+      if(text) added=mergeRemote(await decryptPayload(text,pw));
+    }
+    const payload={tx:TX.filter(t=>!t.demo),rules:RULESX,resetAt:+(localStorage.getItem('ausgaben.resetAt')||0)};
+    const content=await encryptPayload(payload,pw);
+    if(gistId) await gh('/gists/'+gistId,cfg.token,{method:'PATCH',body:JSON.stringify({files:{[SYNC_FILE]:{content}}})});
+    else gistId=(await gh('/gists',cfg.token,{method:'POST',body:JSON.stringify({description:'Finanz-Dashboard Sync (verschlüsselt)',public:false,files:{[SYNC_FILE]:{content}}})})).id;
+    setSyncCfg({...syncCfg(),gistId,last:Date.now()});
+    save(true); render(); updateSyncBtn();
+    if(interactive||added) toast(added?`Synchronisiert · ${added} Buchung(en) von anderen Geräten übernommen`:'Synchronisiert ✓');
+    if($('#syncDlg').open) fillSyncDlg();
+    return true;
+  }catch(e){
+    const m=e.message==='WRONG_PW'?'Falsches Sync-Passwort. Die Daten bei GitHub ließen sich nicht entschlüsseln.'
+          :e.message==='BAD_TOKEN'?'GitHub-Schlüssel ungültig oder abgelaufen. Bitte neu einrichten.'
+          :!navigator.onLine?'Offline – Sync wird später nachgeholt.':'Sync fehlgeschlagen ('+e.message+')';
+    if(e.message==='WRONG_PW'){ syncPw=null; const c=syncCfg(); if(c&&c.pw){ delete c.pw; setSyncCfg(c); } }
+    updateSyncBtn('⚠️ Sync'); if(interactive||/WRONG_PW|BAD_TOKEN/.test(e.message)) toast(m);
+    if(interactive&&$('#syncDlg').open) fillSyncDlg(m);
+    return false;
+  }finally{ syncBusy=false; }
+}
+function scheduleSync(){ if(!syncCfg()) return; clearTimeout(syncTimer); syncTimer=setTimeout(()=>runSync(),2500); }
+function updateSyncBtn(label){ const b=$('#btnSync'); if(!b) return; const c=syncCfg();
+  b.textContent=label||(c?'☁️ Synchronisiert':'☁️ Sync'); b.title=c&&c.last?'Zuletzt synchronisiert: '+new Date(c.last).toLocaleString('de-DE'):'Mit deinen anderen Geräten abgleichen'; }
+function fillSyncDlg(err){
+  const c=syncCfg(); $('#syncSetup').hidden=!!c; $('#syncOn').hidden=!c;
+  if(c){ $('#syStatus').innerHTML=(err?`<b style="color:#97584a">${esc(err)}</b><br>`:'')+
+      `Sync ist eingerichtet${c.gistId?'':' (noch keine Sync-Datei angelegt)'}. `+(c.last?`Zuletzt synchronisiert: <b>${new Date(c.last).toLocaleString('de-DE')}</b>.`:'')+
+      (c.pw||syncPw?'':'<br>Bitte gib dein Sync-Passwort ein.');
+    $('#syPwRow').hidden=!!(c.pw||syncPw); }
+}
+function openSyncDlg(){ fillSyncDlg(); $('#syncDlg').showModal(); }
+$('#btnSync').onclick=()=>openSyncDlg();
+$('#syncClose').onclick=()=>$('#syncDlg').close();
+$('#syConnect').onclick=async()=>{
+  const token=$('#syToken').value.trim(), pw=$('#syPw').value, pw2=$('#syPw2').value, remember=$('#syRemember').checked;
+  if(!/^(ghp_|github_pat_|gho_)/.test(token)){ toast('Bitte einen GitHub-Zugangsschlüssel einfügen (beginnt mit ghp_)'); return; }
+  if(pw.length<8){ toast('Das Sync-Passwort sollte mindestens 8 Zeichen haben'); return; }
+  if(pw!==pw2){ toast('Die Passwörter stimmen nicht überein'); return; }
+  $('#syConnect').disabled=true; $('#syConnect').textContent='Verbinde …';
+  try{
+    await gh('/user',token);
+    syncPw=pw; setSyncCfg({token,...(remember?{pw}:{})});
+    $('#syToken').value=$('#syPw').value=$('#syPw2').value='';
+    fillSyncDlg(); await runSync({interactive:true});
+  }catch(e){ toast(e.message==='BAD_TOKEN'?'Der GitHub-Schlüssel wurde abgelehnt. Bitte prüfen.':'Verbindung fehlgeschlagen ('+e.message+')'); }
+  finally{ $('#syConnect').disabled=false; $('#syConnect').textContent='Verbinden & synchronisieren'; }
+};
+$('#syNow').onclick=()=>{ if(!$('#syPwRow').hidden){ const p=$('#syPwAsk').value; if(!p){ toast('Bitte Sync-Passwort eingeben'); return; } syncPw=p; $('#syPwAsk').value=''; } runSync({interactive:true}); };
+$('#syDisconnect').onclick=()=>{ if(!confirm('Sync auf diesem Gerät trennen? Schlüssel und Passwort werden hier entfernt, deine Buchungen bleiben.')) return; syncPw=null; setSyncCfg(null); fillSyncDlg(); toast('Sync getrennt'); };
+window.addEventListener('online',()=>scheduleSync());
+
+load(); render(); updateSyncBtn();
+if(syncCfg()&&syncCfg().pw) runSync();
 </script>
 </body>
 </html>
