@@ -3,7 +3,7 @@
 // Alle ClaudeApps teilen sich die Domain s0l95.github.io und damit den Cache-Speicher:
 // darum nur eigene Caches (Präfix "finanz-dashboard-", früher "ausgaben-") anfassen.
 const PREFIX = 'finanz-dashboard-';
-const VERSION = PREFIX + 'v4';
+const VERSION = PREFIX + 'v5';
 const CORE = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 const CHART_JS = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';

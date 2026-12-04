@@ -147,6 +147,11 @@
   .drop .ico{font-size:34px}
   .drop span{color:var(--muted);font-size:13px}
   .or{text-align:center;color:var(--muted);font-size:12.5px;margin:14px 0 8px}
+  .guide{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;font-size:13px}
+  .guide summary{cursor:pointer;font-weight:600}
+  .guide ol{padding-left:20px;line-height:1.55;margin:10px 0 6px}
+  .guide textarea{margin-top:10px}
+  .linkbtn{border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;padding:0}
   textarea{width:100%;height:120px;border:1px solid var(--line);border-radius:14px;padding:12px;font:12.5px Consolas,monospace;resize:vertical}
   .row-end{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
   .note{font-size:12.5px;color:var(--muted);line-height:1.5;margin:10px 0 0}
@@ -351,14 +356,28 @@
     <div class="dlg-head"><h2 id="dlgTitle">Kontoauszüge importieren</h2><button class="x" id="dlgClose" title="Schließen">✕</button></div>
     <div id="step1">
       <label class="drop" id="drop">
-        <input type="file" id="file" accept=".csv,.txt,.tsv" multiple hidden>
+        <input type="file" id="file" accept=".csv,.CSV,.txt,.tsv,text/csv,text/comma-separated-values,text/plain" multiple hidden>
         <div class="ico">📄</div>
-        <b>CSV-Dateien hierher ziehen</b>
-        <span>oder klicken zum Auswählen. Mehrere Dateien möglich (Girokonto, Kreditkarte …)</span>
+        <b id="dropTitle">CSV-Dateien hierher ziehen</b>
+        <span id="dropSub">oder klicken zum Auswählen. Mehrere Dateien auf einmal möglich (Girokonto, Kreditkarte, Geldmarktkonto …)</span>
       </label>
-      <div class="or">oder Daten direkt einfügen (z. B. aus Excel kopiert)</div>
-      <textarea id="paste" placeholder="Buchungstag;Empfänger;Verwendungszweck;Betrag&#10;01.11.2026;REWE Markt GmbH;Einkauf;-23,45&#10;02.11.2026;Netflix.com;Abo;-13,99"></textarea>
-      <div class="row-end"><button class="btn" id="pasteGo">Eingefügte Daten einlesen</button></div>
+      <p class="note" id="memInfo"></p>
+      <details class="guide">
+        <summary>📱 So exportierst du die Umsätze bei der Sparkasse (auch am iPhone)</summary>
+        <ol>
+          <li>Das <b>Online-Banking deiner Sparkasse in Safari</b> öffnen (die Sparkasse-App bietet keinen CSV-Export) und anmelden.</li>
+          <li>Konto wählen → <b>Umsätze</b> → Zeitraum einstellen (z. B. seit dem letzten Import, Überschneidungen sind kein Problem).</li>
+          <li>Auf <b>Exportieren</b> tippen und das Format <b>„CSV-CAMT V2“</b> wählen. Die Datei landet in der Dateien-App unter <b>Downloads</b>.</li>
+          <li>Für Kreditkarte und Geldmarktkonto wiederholen.</li>
+          <li>Hier auf das Feld oben tippen → <b>Durchsuchen → Downloads</b> → oben rechts <b>Auswählen</b>, alle neuen Dateien antippen → <b>Öffnen</b>.</li>
+        </ol>
+        <p class="note">Die Menünamen können je nach Sparkasse leicht abweichen. Doppelt exportierte Zeiträume sind kein Problem, bereits vorhandene Buchungen werden übersprungen. Vorgemerkte (noch nicht gebuchte) Umsätze werden ignoriert und erscheinen, sobald sie gebucht sind.</p>
+      </details>
+      <details class="guide">
+        <summary>📋 Oder Daten direkt einfügen (z. B. aus Excel kopiert)</summary>
+        <textarea id="paste" placeholder="Buchungstag;Empfänger;Verwendungszweck;Betrag&#10;01.11.2026;REWE Markt GmbH;Einkauf;-23,45&#10;02.11.2026;Netflix.com;Abo;-13,99"></textarea>
+        <div class="row-end"><button class="btn" id="pasteGo">Eingefügte Daten einlesen</button></div>
+      </details>
       <p class="note">🔒 Alles bleibt lokal in diesem Browser (gespeichert im Browser-Speicher, damit du beim nächsten Öffnen weitermachen kannst).<br>
       📑 PDF-Auszüge können nicht direkt gelesen werden. Exportiere die Umsätze im Online-Banking als <b>CSV</b> (Sparkasse: Umsätze → Export → „CSV-CAMT V2“).</p>
       <div class="backup">
@@ -375,12 +394,13 @@
         <label>Datum-Spalte <select id="mDate"></select></label>
         <label>Betrag-Spalte <select id="mAmt"></select></label>
         <label>Ausgaben stehen als <select id="mSign"><option value="neg">negativ (−12,50)</option><option value="pos">positiv (12,50)</option></select></label>
-        <label>Konto-Name <input id="mSrc"></label>
+        <label>Konto-Name <input id="mSrc" placeholder="z. B. Girokonto"><span id="mSrcHint" style="font-weight:500"></span></label>
       </div>
       <div class="lblx">Beschreibung zusammensetzen aus:</div>
       <div class="chk" id="mDesc"></div>
       <div class="lblx" style="margin-bottom:6px">Vorschau</div>
       <div class="prev"><table id="mPrev"></table></div>
+      <label class="note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mRemember" checked> Zuordnung merken: künftige Dateien in diesem Format ohne Nachfrage importieren</label>
       <div class="row-end"><button class="btn ghost" id="mSkip">Datei überspringen</button><button class="btn" id="mOk">Übernehmen</button></div>
     </div>
   </div>
@@ -500,14 +520,14 @@ function categorize(desc,amt){
 }
 
 /* ---------- storage ---------- */
-let TX=[], RULESX={};
+let TX=[], RULESX={}, MAPPINGS={}, ACCOUNTS={};
 const state={from:null,to:null,preset:'all',hidden:new Set(),search:'',tableCat:null,showN:100};
 function load(){
-  try{ TX=JSON.parse(localStorage.getItem('ausgaben.tx')||'[]'); RULESX=JSON.parse(localStorage.getItem('ausgaben.rules')||'{}'); }catch(e){ TX=[];RULESX={}; }
+  try{ TX=JSON.parse(localStorage.getItem('ausgaben.tx')||'[]'); RULESX=JSON.parse(localStorage.getItem('ausgaben.rules')||'{}'); MAPPINGS=JSON.parse(localStorage.getItem('ausgaben.mappings')||'{}'); ACCOUNTS=JSON.parse(localStorage.getItem('ausgaben.accounts')||'{}'); }catch(e){ TX=[];RULESX={}; }
   // ältere Daten: bisher pauschale „Einnahmen“ in die neuen Einnahmen-Kategorien einsortieren
   let n=0; TX.forEach(t=>{ if(t.cat==='einnahmen'&&t.amt>0){ const c=categorize(t.desc,t.amt); if(c!=='einnahmen'){ t.cat=c; n++; } } }); if(n) save();
 }
-function save(fromSync){ try{ localStorage.setItem('ausgaben.tx',JSON.stringify(TX)); localStorage.setItem('ausgaben.rules',JSON.stringify(RULESX)); }catch(e){ toast('Hinweis: Browser-Speicher nicht verfügbar. Daten gehen beim Schließen verloren.'); }
+function save(fromSync){ try{ localStorage.setItem('ausgaben.tx',JSON.stringify(TX)); localStorage.setItem('ausgaben.rules',JSON.stringify(RULESX)); localStorage.setItem('ausgaben.mappings',JSON.stringify(MAPPINGS)); localStorage.setItem('ausgaben.accounts',JSON.stringify(ACCOUNTS)); }catch(e){ toast('Hinweis: Browser-Speicher nicht verfügbar. Daten gehen beim Schließen verloren.'); }
   if(!fromSync && typeof scheduleSync==='function') scheduleSync(); }
 
 /* ---------- parsing ---------- */
@@ -613,8 +633,21 @@ function analyze(rows){
   desc.sort((a,b)=>rank(header[a])-rank(header[b])||a-b);
   const vals=amtCol<0?[]:S.map(r=>parseAmount(r[amtCol])).filter(v=>!isNaN(v));
   const negShare=vals.filter(v=>v<0).length/Math.max(1,vals.length);
-  return {header,data,dateCol,amtCol,desc,sign:negShare>=.25?'neg':'pos'};
+  // eigenes Konto (z. B. Sparkasse "Auftragskonto") und Gegenkonto erkennen
+  const hn=h=>h.toLowerCase().replace(/[^a-z0-9äöü]/g,'');
+  const ownCol=header.findIndex(h=>/^auftragskonto$|^eigeneskonto$|^kontoiban$|^ibanauftragskonto$/.test(hn(h)));
+  const cpCol=header.findIndex((h,i)=>i!==ownCol&&/kontonummeriban|^iban$|gegenkonto|ibanzahlungs|ibanempf|ibanbeg|ibangegen/.test(hn(h)));
+  let ownIban=null;
+  if(ownCol>=0){ const c={}; data.forEach(r=>{ const v=normIban(r[ownCol]); if(IBAN_RE.test(v)) c[v]=(c[v]||0)+1; }); ownIban=Object.keys(c).sort((x,y)=>c[y]-c[x])[0]||null; }
+  return {header,data,dateCol,amtCol,desc,sign:negShare>=.25?'neg':'pos',ownCol,cpCol,ownIban,
+          synthetic:hi<0, sig:header.map(hn).join('|')};
 }
+const IBAN_RE=/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
+const normIban=s=>String(s||'').replace(/\s/g,'').toUpperCase();
+const PENDING_RE=/^(umsatz )?vorgemerkt$|^pending$|^nicht gebucht$|^vormerkung$/i;
+// Überweisungen zwischen eigenen Konten (z. B. Giro ↔ Geldmarktkonto) sind keine Ausgaben/Einnahmen
+function applyOwnTransfers(){ let n=0;
+  TX.forEach(t=>{ if(t.cp&&ACCOUNTS[t.cp]&&!t.m&&t.cat!=='umbuchung'){ t.cat='umbuchung'; n++; } }); return n; }
 
 /* ---------- import flow ---------- */
 let queue=[],cur=null;
@@ -624,44 +657,73 @@ async function readFile(f){
   if(t.includes('�')) t=new TextDecoder('windows-1252').decode(buf);
   return t.replace(/^﻿/,'');
 }
-function openImport(){ $('#step1').hidden=false; $('#step2').hidden=true; $('#dlgTitle').textContent='Kontoauszüge importieren'; $('#imp').showModal(); }
-function startQueue(items){ queue=items; nextItem(); }
+function openImport(){ renderMemInfo(); $('#step1').hidden=false; $('#step2').hidden=true; $('#dlgTitle').textContent='Kontoauszüge importieren'; $('#imp').showModal(); }
+let stats=null;
+function startQueue(items){ queue=items; stats={added:0,dup:0,pend:0,files:0,auto:0}; nextItem(); }
 function nextItem(){
   cur=queue.shift();
-  if(!cur){ $('#imp').close(); $('#paste').value=''; render(); return; }
+  if(!cur){
+    $('#imp').close(); $('#paste').value='';
+    if(stats&&stats.files){ applyOwnTransfers(); save(); render();
+      toast(`${stats.added} neue Buchung(en) aus ${stats.files} Datei(en)`+(stats.dup?` · ${stats.dup} schon vorhanden`:'')+(stats.pend?` · ${stats.pend} vorgemerkte übersprungen`:''));
+    } else render();
+    return;
+  }
   const rows=parseCSV(cur.text,detectDelim(cur.text));
   const a=analyze(rows);
   if(!a){ toast(`„${cur.name}“: keine Buchungen erkannt`); nextItem(); return; }
   cur.a=a;
+  const mem=!a.synthetic&&MAPPINGS[a.sig];
+  const known=a.ownIban?ACCOUNTS[a.ownIban]:(mem&&mem.src);
+  if(mem&&known&&mem.dc<a.header.length&&mem.ac<a.header.length){ doImport({...mem,src:known}); stats.auto++; nextItem(); return; }
+  if(!$('#imp').open) $('#imp').showModal();
   $('#step1').hidden=true; $('#step2').hidden=false;
   $('#dlgTitle').textContent='Spalten prüfen: '+cur.name;
-  $('#mapInfo').innerHTML=`<b>${a.data.length}</b> Zeilen mit Datum gefunden. Ich habe die Spalten automatisch zugeordnet. Prüfe kurz die Vorschau und passe sie bei Bedarf an.`+(queue.length?` (Danach noch ${queue.length} Datei(en).)`:'');
+  $('#mapInfo').innerHTML=`<b>${a.data.length}</b> Zeilen mit Datum gefunden. `+(mem
+    ?'Das Format kenne ich schon. Bitte gib nur noch diesem Konto einen Namen.'
+    :'Ich habe die Spalten automatisch zugeordnet. Prüfe kurz die Vorschau und passe sie bei Bedarf an. Beim nächsten Mal geht es ohne diesen Schritt.')+(queue.length?` (Danach noch ${queue.length} Datei(en).)`:'');
+  const m=mem||{dc:a.dateCol,ac:a.amtCol,desc:a.desc,sign:a.sign};
   const opts=sel=>'<option value="-1">–</option>'+a.header.map((h,i)=>`<option value="${i}" ${i===sel?'selected':''}>${esc(h)}</option>`).join('');
-  $('#mDate').innerHTML=opts(a.dateCol);
-  $('#mAmt').innerHTML=opts(a.amtCol);
-  $('#mSign').value=a.sign;
-  $('#mSrc').value=cur.name.replace(/\.(csv|txt|tsv)$/i,'');
-  $('#mDesc').innerHTML=a.header.map((h,i)=>`<label><input type="checkbox" value="${i}" ${a.desc.includes(i)?'checked':''}>${esc(h)}</label>`).join('');
+  $('#mDate').innerHTML=opts(m.dc);
+  $('#mAmt').innerHTML=opts(m.ac);
+  $('#mSign').value=m.sign;
+  $('#mSrc').value=known||(a.ownIban?'':cur.name.replace(/\.(csv|txt|tsv)$/i,''));
+  $('#mSrcHint').textContent=a.ownIban?`Wird für das Konto …${a.ownIban.slice(-4)} gemerkt (z. B. „Girokonto“, „Geldmarktkonto“).`:'';
+  $('#mRemember').parentElement.hidden=a.synthetic;
+  $('#mDesc').innerHTML=a.header.map((h,i)=>`<label><input type="checkbox" value="${i}" ${m.desc.includes(i)?'checked':''}>${esc(h)}</label>`).join('');
   preview();
+  if(a.ownIban&&!known) setTimeout(()=>$('#mSrc').focus(),50);
 }
-function buildTx(){
-  const a=cur.a, dc=+$('#mDate').value, ac=+$('#mAmt').value, sign=$('#mSign').value;
-  const dcols=[...document.querySelectorAll('#mDesc input:checked')].map(x=>+x.value);
-  const src=$('#mSrc').value.trim()||cur.name;
-  const out=[];
-  if(dc<0||ac<0) return out;
+function mapFromDialog(){
+  return {dc:+$('#mDate').value, ac:+$('#mAmt').value, sign:$('#mSign').value,
+          desc:[...document.querySelectorAll('#mDesc input:checked')].map(x=>+x.value), src:$('#mSrc').value.trim()||cur.name};
+}
+function buildTx(m){
+  const a=cur.a, out=[]; cur.pend=0;
+  if(m.dc<0||m.ac<0) return out;
+  const now=Date.now();
   for(const r of a.data){
-    const d=parseDate(r[dc]); let v=parseAmount(r[ac]);
+    if(r.some(c=>PENDING_RE.test(String(c).trim()))){ cur.pend++; continue; }
+    const d=parseDate(r[m.dc]); let v=parseAmount(r[m.ac]);
     if(!d||isNaN(v)||v===0) continue;
-    if(sign==='pos') v=-v;
+    if(m.sign==='pos') v=-v;
     v=Math.round(v*100)/100;
-    const desc=(dcols.map(j=>(r[j]||'').trim()).filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,260))||'(ohne Beschreibung)';
-    out.push({id:uid(),date:d,amt:v,desc,src,cat:categorize(desc,v),added:Date.now()});
+    const desc=(m.desc.map(j=>(r[j]||'').trim()).filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,260))||'(ohne Beschreibung)';
+    const t={id:uid(),date:d,amt:v,desc,src:m.src,cat:categorize(desc,v),added:now};
+    if(a.cpCol>=0){ const cp=normIban(r[a.cpCol]); if(IBAN_RE.test(cp)) t.cp=cp; }
+    out.push(t);
   }
   return out;
 }
+function doImport(m){ const r=merge(buildTx(m)); stats.added+=r.added; stats.dup+=r.dup; stats.pend+=cur.pend||0; stats.files++; }
+function renderMemInfo(){
+  const accts=Object.entries(ACCOUNTS), n=Object.keys(MAPPINGS).length;
+  $('#memInfo').innerHTML=(n||accts.length)
+    ?`🧠 Gemerkt: ${n} Dateiformat(e)`+(accts.length?` · Konten: ${accts.map(([i,nm])=>`${esc(nm)} (…${i.slice(-4)})`).join(', ')}`:'')+` · <button class="linkbtn" id="memReset">zurücksetzen</button>`
+    :'';
+}
 function preview(){
-  const tx=buildTx().slice(0,8);
+  const tx=buildTx(mapFromDialog()).slice(0,8);
   $('#mPrev').innerHTML='<tr><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th style="text-align:right">Betrag</th></tr>'+
     (tx.length?tx.map(t=>`<tr><td>${deDate(t.date)}${t.date.slice(0,4)}</td><td title="${esc(t.desc)}">${esc(t.desc)}</td><td>${CATS[t.cat].icon} ${CATS[t.cat].name}</td><td style="text-align:right;color:${t.amt>0?'#4a7a5f':'inherit'}">${EUR.format(t.amt)}</td></tr>`).join('')
       :'<tr><td colspan="4" style="color:#be123c">Bitte Datum- und Betragsspalte wählen.</td></tr>');
@@ -957,11 +1019,15 @@ $('#pasteGo').onclick=()=>{ const t=$('#paste').value.trim(); if(!t){toast('Bitt
 $('#mDesc').onchange=preview;
 $('#mSkip').onclick=nextItem;
 $('#mOk').onclick=()=>{
-  const tx=buildTx(); if(!tx.length){ toast('Keine gültigen Buchungen. Bitte Spalten prüfen.'); return; }
-  const {added,dup}=merge(tx); save();
-  toast(`${added} Buchungen aus „${$('#mSrc').value||cur.name}“ übernommen`+(dup?` · ${dup} Duplikate übersprungen`:''));
+  const m=mapFromDialog(), a=cur.a;
+  if(!buildTx(m).length){ toast('Keine gültigen Buchungen. Bitte Spalten prüfen.'); return; }
+  if(a.ownIban&&!$('#mSrc').value.trim()){ toast('Bitte gib dem Konto einen Namen, z. B. „Girokonto“'); $('#mSrc').focus(); return; }
+  if($('#mRemember').checked&&!a.synthetic){ MAPPINGS[a.sig]={dc:m.dc,ac:m.ac,desc:m.desc,sign:m.sign,...(a.ownIban?{}:{src:m.src})}; }
+  if(a.ownIban) ACCOUNTS[a.ownIban]=m.src;
+  doImport(m);
   nextItem();
 };
+document.addEventListener('click',e=>{ if(e.target.id==='memReset'&&confirm('Gemerkte Dateiformate und Kontonamen vergessen? Deine Buchungen bleiben erhalten.')){ MAPPINGS={}; ACCOUNTS={}; save(); renderMemInfo(); } });
 $('#presets').onclick=e=>{ const b=e.target.closest('.preset'); if(b) applyPreset(b.dataset.p); };
 $('#from').onchange=$('#to').onchange=()=>{ state.from=$('#from').value||null; state.to=$('#to').value||null; state.preset='custom'; render(); };
 $('#chips').onclick=e=>{ const b=e.target.closest('.chip'); if(!b) return; const c=b.dataset.c; state.hidden.has(c)?state.hidden.delete(c):state.hidden.add(c); render(); };
@@ -1083,6 +1149,9 @@ function mergeRemote(remote){
       TX.push(r); byId.set(r.id,r); added++;
     }
     for(const [k,v] of Object.entries(remote.rules||{})) if(CATS[v]&&!(k in RULESX)) RULESX[k]=v;
+    for(const [k,v] of Object.entries(remote.mappings||{})) if(!(k in MAPPINGS)&&v&&Array.isArray(v.desc)) MAPPINGS[k]=v;
+    for(const [k,v] of Object.entries(remote.accounts||{})) if(!(k in ACCOUNTS)&&typeof v==='string') ACCOUNTS[k]=v;
+    applyOwnTransfers();
     TX.sort((a,b)=>b.date.localeCompare(a.date));
     return added;
   }
@@ -1098,7 +1167,7 @@ async function runSync({interactive=false}={}){
       let text=null; try{ text=await readGistFile(gistId,cfg.token); }catch(e){ if(e.message!=='NOT_FOUND') throw e; gistId=await findGist(cfg.token); if(gistId) text=await readGistFile(gistId,cfg.token); }
       if(text) added=mergeRemote(await decryptPayload(text,pw));
     }
-    const payload={tx:TX.filter(t=>!t.demo),rules:RULESX,resetAt:+(localStorage.getItem('ausgaben.resetAt')||0)};
+    const payload={tx:TX.filter(t=>!t.demo),rules:RULESX,mappings:MAPPINGS,accounts:ACCOUNTS,resetAt:+(localStorage.getItem('ausgaben.resetAt')||0)};
     const content=await encryptPayload(payload,pw);
     if(gistId) await gh('/gists/'+gistId,cfg.token,{method:'PATCH',body:JSON.stringify({files:{[SYNC_FILE]:{content}}})});
     else gistId=(await gh('/gists',cfg.token,{method:'POST',body:JSON.stringify({description:'Finanz-Dashboard Sync (verschlüsselt)',public:false,files:{[SYNC_FILE]:{content}}})})).id;
@@ -1148,6 +1217,7 @@ $('#syNow').onclick=()=>{ if(!$('#syPwRow').hidden){ const p=$('#syPwAsk').value
 $('#syDisconnect').onclick=()=>{ if(!confirm('Sync auf diesem Gerät trennen? Schlüssel und Passwort werden hier entfernt, deine Buchungen bleiben.')) return; syncPw=null; setSyncCfg(null); fillSyncDlg(); toast('Sync getrennt'); };
 window.addEventListener('online',()=>scheduleSync());
 
+if(matchMedia('(pointer:coarse)').matches) $('#dropTitle').textContent='Tippen, um CSV-Dateien auszuwählen';
 load(); render(); updateSyncBtn();
 if(syncCfg()&&syncCfg().pw) runSync();
 </script>
