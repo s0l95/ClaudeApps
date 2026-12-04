@@ -5,6 +5,7 @@ Kleine Apps und Werkzeuge, gebaut mit Claude. Jede App liegt in einem eigenen Un
 | App | Beschreibung | Öffnen |
 |---|---|---|
 | [finanz-dashboard](finanz-dashboard/) | Einnahmen, Ausgaben und Saldo nach Monat, Woche und Kategorie aus CSV-Kontoauszügen. Läuft komplett lokal im Browser, installierbar als App. | [Live](https://s0l95.github.io/ClaudeApps/finanz-dashboard/) |
+| [pumptime](pumptime/) | Trainingswecker: Intervall-Timer für Übung und Pause mit Warntönen. Installierbar als App. | [Live](https://s0l95.github.io/ClaudeApps/pumptime/) |
 
 ## Neue App hinzufügen
 
