@@ -1,6 +1,9 @@
 // Service Worker: macht die App offline nutzbar.
 // Deine Finanzdaten laufen hier NICHT durch – sie liegen nur im Browser-Speicher (localStorage).
-const VERSION = 'ausgaben-v2';
+// Alle ClaudeApps teilen sich die Domain s0l95.github.io und damit den Cache-Speicher:
+// darum nur eigene Caches (Präfix "finanz-dashboard-", früher "ausgaben-") anfassen.
+const PREFIX = 'finanz-dashboard-';
+const VERSION = PREFIX + 'v3';
 const CORE = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 const CHART_JS = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
@@ -16,7 +19,8 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== VERSION) await caches.delete(k);
+    for (const k of await caches.keys())
+      if (k !== VERSION && (k.startsWith(PREFIX) || k.startsWith('ausgaben-'))) await caches.delete(k);
     await self.clients.claim();
   })());
 });
