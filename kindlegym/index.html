@@ -67,13 +67,14 @@ td{padding:0;vertical-align:middle}
   function startSeite() {
     var h = '<h1>kindlegym</h1>', a = S.aktiv, letzte = S.verlauf[S.verlauf.length - 1];
     if (a) {
-      h += '<p>Tag ' + a.tag + ' vom ' + datum(a.datum) + ' läuft noch.</p>' +
+      h += '<p>' + L.tagName(a.tag) + ' vom ' + datum(a.datum) + ' läuft noch.</p>' +
         knopf('seite', 'Training fortsetzen', 'voll', 'training') + knopf('beenden', 'Training beenden');
     } else {
-      var dran = letzte && letzte.tag === 'A' ? 'B' : 'A';
-      h += letzte ? '<p>Zuletzt: Tag ' + letzte.tag + ' am ' + datum(letzte.datum) + '</p>' : '<p>Womit fängst du an?</p>';
-      ['A', 'B'].forEach(function (t) {
-        h += knopf('starten', 'Tag ' + t, t === dran ? 'voll' : '', t) +
+      var dran = L.naechsterTag(S);
+      h += letzte ? '<p>Zuletzt: ' + L.tagName(letzte.tag) + ' am ' + datum(letzte.datum) + '</p>' : '<p>Womit fängst du an?</p>';
+      L.TAGE.forEach(function (tag) {
+        var t = tag.id;
+        h += knopf('starten', tag.name, t === dran ? 'voll' : '', t) +
           '<p>' + L.PLAN[t].map(function (u) { return u.name; }).join(', ') + '</p>';
       });
     }
@@ -88,14 +89,14 @@ td{padding:0;vertical-align:middle}
   function trainingSeite() {
     var u = uebung(), liste = L.saetze(S, u.id), alt = L.letztesMal(S, u.id), w = L.vorgabe(S, u);
     var voll = liste.length >= u.saetze, ende = S.aktiv.index === plan().length - 1;
-    var h = '<table class="kopf"><tr><td>Tag ' + S.aktiv.tag + '</td><td class="rechts">Übung ' + (S.aktiv.index + 1) + ' von ' + plan().length + '</td></tr></table>' +
+    var h = '<table class="kopf"><tr><td>' + L.tagName(S.aktiv.tag) + '</td><td class="rechts">Übung ' + (S.aktiv.index + 1) + ' von ' + plan().length + '</td></tr></table>' +
       '<h1>' + u.name + '</h1><p>Letztes Mal: ' + (alt ? L.saetzeText(alt) : 'noch nichts') + '</p>' +
       '<p>Heute: ' + (liste.length ? L.saetzeText(liste) : '–') + '</p>';
     if (voll) {
       h += '<p class="satz">Alle ' + u.saetze + ' Sätze geschafft</p>' + knopf(ende ? 'beenden' : 'naechste', ende ? 'Training beenden' : 'Nächste Übung', 'voll');
     } else {
       h += '<p class="satz">Satz ' + (liste.length + 1) + ' von ' + u.saetze + '</p><table>' +
-        stepper('kg', 'Gewicht', L.kgText(w.kg)) + stepper('wdh', 'Wiederholungen', w.wdh) + '</table>' + knopf('fertig', 'Satz fertig', 'voll');
+        stepper('kg', L.GERAETE[u.geraet].gewicht, u.geraet === 'bw' && !w.kg ? 'ohne' : L.kgText(w.kg)) + stepper('wdh', 'Wiederholungen', w.wdh) + '</table>' + knopf('fertig', 'Satz fertig', 'voll');
     }
     h += '<p class="pause" id="pause"></p><table class="fuss"><tr><td>' + knopf('blaettern', 'Zurück', '', '-1') + '</td><td>' +
       (!ende ? knopf('blaettern', 'Weiter', '', '1') : voll ? '' : knopf('beenden', 'Beenden')) + '</td></tr></table>';
@@ -105,8 +106,8 @@ td{padding:0;vertical-align:middle}
 
   function verlaufSeite() {
     var h = '<h1>Verlauf</h1>', etwas = false;
-    ['A', 'B'].forEach(function (t) {
-      L.PLAN[t].forEach(function (u) {
+    L.TAGE.forEach(function (t) {
+      L.PLAN[t.id].forEach(function (u) {
         var b = L.bestleistung(S, u.id);
         if (!b) return;
         etwas = true;

@@ -1,21 +1,48 @@
 // Trainingslogik ohne Oberflaeche. Bewusst ES5, damit auch aeltere Kindle-Browser sie verstehen.
 var Logik = (function () {
-  // kg = Startgewicht (0 = Koerpergewicht), schritt = Aenderung pro Tipp, pause in Sekunden.
+  // Plan und ids wie in der Handy-App (../homegym). Startgewichte sind geschaetzt und gelten nur beim ersten Mal.
   // Die id verbindet eine Uebung mit ihrem Verlauf: Namen darf man aendern, ids nicht.
+  var PAUSE = 90; // Sekunden
+  var GERAETE = {
+    lh: { gewicht: 'Gewicht gesamt', schritt: 2.5 },
+    kh: { gewicht: 'Gewicht je Hantel', schritt: 1 },
+    kb: { gewicht: 'Kettlebell', stufen: [8, 10, 12, 24] },
+    bw: { gewicht: 'Zusatzgewicht', schritt: 2.5 }
+  };
+  var TAGE = [
+    { id: 'oka', name: 'Oberkörper A' }, { id: 'uka', name: 'Unterkörper A' },
+    { id: 'okb', name: 'Oberkörper B' }, { id: 'ukb', name: 'Unterkörper B' }
+  ];
+  function ue(id, name, geraet, saetze, wdh, kg) {
+    return { id: id, name: name, geraet: geraet, saetze: saetze, wdh: wdh, kg: kg, pause: PAUSE };
+  }
   var PLAN = {
-    A: [
-      { id: 'kniebeuge', name: 'Kniebeuge', kg: 40, schritt: 2.5, wdh: 8, saetze: 3, pause: 120 },
-      { id: 'bankdruecken', name: 'Bankdrücken', kg: 40, schritt: 2.5, wdh: 8, saetze: 3, pause: 120 },
-      { id: 'rudern', name: 'Rudern', kg: 30, schritt: 2.5, wdh: 10, saetze: 3, pause: 90 },
-      { id: 'seitheben', name: 'Seitheben', kg: 6, schritt: 1, wdh: 12, saetze: 3, pause: 60 },
-      { id: 'crunches', name: 'Crunches', kg: 0, schritt: 2.5, wdh: 15, saetze: 3, pause: 60 }
+    oka: [
+      ue('bank', 'Bankdrücken', 'lh', 3, 8, 40),
+      ue('klimm', 'Klimmzüge', 'bw', 3, 6, 0),
+      ue('schulter-kh', 'Schulterdrücken Kurzhantel', 'kh', 3, 10, 10),
+      ue('rudern-kh', 'Rudern einarmig', 'kh', 3, 10, 14),
+      ue('curls', 'Bizepscurls', 'kh', 2, 12, 8)
     ],
-    B: [
-      { id: 'kreuzheben', name: 'Kreuzheben', kg: 50, schritt: 2.5, wdh: 6, saetze: 3, pause: 150 },
-      { id: 'schulterdruecken', name: 'Schulterdrücken', kg: 25, schritt: 2.5, wdh: 8, saetze: 3, pause: 120 },
-      { id: 'klimmzuege', name: 'Klimmzüge', kg: 0, schritt: 2.5, wdh: 6, saetze: 3, pause: 120 },
-      { id: 'ausfallschritte', name: 'Ausfallschritte', kg: 10, schritt: 2, wdh: 10, saetze: 3, pause: 90 },
-      { id: 'bizepscurls', name: 'Bizepscurls', kg: 10, schritt: 1, wdh: 12, saetze: 3, pause: 60 }
+    uka: [
+      ue('kniebeuge', 'Kniebeuge', 'lh', 3, 8, 40),
+      ue('rdl', 'Rumänisches Kreuzheben', 'lh', 3, 8, 40),
+      ue('split', 'Bulgarische Kniebeuge', 'kh', 3, 10, 8),
+      ue('waden', 'Wadenheben', 'kh', 3, 15, 12),
+      ue('beinheben', 'Beinheben hängend', 'bw', 2, 10, 0)
+    ],
+    okb: [
+      ue('ohp', 'Schulterdrücken Langhantel', 'lh', 3, 8, 25),
+      ue('rudern-lh', 'Langhantelrudern', 'lh', 3, 8, 30),
+      ue('schraeg', 'Schrägbankdrücken Kurzhantel', 'kh', 3, 10, 12),
+      ue('chin', 'Klimmzüge Untergriff', 'bw', 3, 6, 0),
+      ue('seit', 'Seitheben', 'kh', 2, 15, 5)
+    ],
+    ukb: [
+      ue('kreuz', 'Kreuzheben', 'lh', 3, 5, 50),
+      ue('goblet', 'Goblet Squat', 'kb', 3, 12, 12),
+      ue('swing', 'Kettlebell Swing', 'kb', 3, 15, 12),
+      ue('ausfall', 'Ausfallschritte', 'kh', 3, 10, 8)
     ]
   };
   var DOPPELTIPP = 1500; // E-Ink reagiert traege, da tippt man schnell zweimal
@@ -30,10 +57,22 @@ var Logik = (function () {
     try { s = JSON.parse(text); } catch (e) { return null; }
     if (!istObjekt(s) || !(s.verlauf instanceof Array)) return null;
     if (s.aktiv) {
-      if (!PLAN[s.aktiv.tag] || !istObjekt(s.aktiv.werte) || !istObjekt(s.aktiv.entwurf)) return null;
+      if (!istObjekt(s.aktiv.werte) || !istObjekt(s.aktiv.entwurf)) return null;
+      // Training aus einem frueheren Plan: abschliessen statt verwerfen
+      if (!PLAN[s.aktiv.tag]) { beenden(s); return s; }
       s.aktiv.index = Math.min(PLAN[s.aktiv.tag].length - 1, Math.max(0, s.aktiv.index || 0));
     }
     return s;
+  }
+
+  function tagName(id) {
+    for (var i = 0; i < TAGE.length; i++) if (TAGE[i].id === id) return TAGE[i].name;
+    return 'Tag ' + id;
+  }
+  function naechsterTag(s) {
+    var letzter = s.verlauf.length ? s.verlauf[s.verlauf.length - 1].tag : null;
+    for (var i = 0; i < TAGE.length; i++) if (TAGE[i].id === letzter) return TAGE[(i + 1) % TAGE.length].id;
+    return TAGE[0].id;
   }
 
   function starten(s, tag, jetzt) {
@@ -63,7 +102,11 @@ var Logik = (function () {
 
   function aendern(s, u, feld, richtung) {
     var w = vorgabe(s, u);
-    if (feld === 'kg') w.kg = Math.min(500, Math.max(0, Math.round((w.kg + richtung * u.schritt) * 100) / 100));
+    var g = GERAETE[u.geraet], kg = w.kg, passend;
+    if (feld === 'kg' && g.stufen) {
+      passend = g.stufen.filter(function (x) { return richtung > 0 ? x > kg : x < kg; });
+      if (passend.length) w.kg = richtung > 0 ? passend[0] : passend[passend.length - 1];
+    } else if (feld === 'kg') w.kg = Math.min(500, Math.max(0, Math.round((kg + richtung * g.schritt) * 100) / 100));
     else w.wdh = Math.min(100, Math.max(1, w.wdh + richtung));
     s.aktiv.entwurf[u.id] = w;
   }
@@ -126,7 +169,7 @@ var Logik = (function () {
   }
 
   return {
-    PLAN: PLAN, leer: leer, laden: laden, starten: starten, saetze: saetze, letztesMal: letztesMal,
+    PLAN: PLAN, TAGE: TAGE, GERAETE: GERAETE, tagName: tagName, naechsterTag: naechsterTag, leer: leer, laden: laden, starten: starten, saetze: saetze, letztesMal: letztesMal,
     vorgabe: vorgabe, aendern: aendern, satzFertig: satzFertig, satzLoeschen: satzLoeschen, beenden: beenden,
     einheiten: einheiten, bestleistung: bestleistung, kgText: kgText, saetzeText: saetzeText
   };
