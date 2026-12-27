@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kindlegym</title>
+<style>
+/* Für E-Ink: Schwarz auf Weiß, keine Animation, kein Grid und kein gap (ältere Kindle-Browser) */
+html{font-size:22px;font-size:4vw}
+@media (min-width:850px){html{font-size:34px}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:.7rem;background:#fff;color:#000;font-family:Helvetica,Arial,sans-serif;line-height:1.3}
+h1{font-size:1.7rem;line-height:1.15;margin:.3rem 0 .4rem}
+p{margin:.3rem 0}
+button{display:block;width:100%;margin:.5rem 0 0;padding:.65rem .3rem;font:inherit;font-weight:bold;color:#000;background:#fff;border:2px solid #000;border-radius:.3rem;-webkit-user-select:none;user-select:none}
+button.voll{background:#000;color:#fff;padding:1rem .3rem;font-size:1.2rem}
+button.leise{border-color:#fff;font-weight:normal;text-decoration:underline;padding:.5rem .3rem}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+td{padding:0;vertical-align:middle}
+.zeile td{padding-bottom:.4rem}
+.zeile button{margin:0;font-size:1.6rem;line-height:1;padding:.7rem 0}
+.wert{text-align:center;font-weight:bold;font-size:1.35rem}
+.wert small{display:block;font-size:.8rem;font-weight:normal}
+.kopf td{border-bottom:2px solid #000;padding-bottom:.3rem}
+.rechts{text-align:right}
+.satz{font-weight:bold;font-size:1.15rem;margin:.6rem 0 .4rem}
+.pause{min-height:1.6rem;font-size:1.15rem;font-weight:bold;text-align:center;margin:.5rem 0 0}
+.fuss{margin-top:.3rem}
+.fuss td:first-child{padding-right:.25rem}
+.fuss td:last-child{padding-left:.25rem}
+.eintrag{border-top:1px solid #000;padding:.5rem 0}
+.warnung{border:2px solid #000;padding:.5rem;margin-bottom:.5rem}
+</style>
+</head>
+<body>
+<div id="app">Lädt …</div>
+<script src="logik.js"></script>
+<script>
+(function () {
+  var L = Logik, KEY = 'kindlegym-daten', KEY_DEFEKT = 'kindlegym-defekt';
+  var app = document.getElementById('app'), seite = 'start', hinweis = '', uhr = null, S;
+
+  function lesen() {
+    var text = null;
+    try { text = localStorage.getItem(KEY); } catch (e) { hinweis = 'Der Browser erlaubt kein Speichern. Deine Sätze gehen beim Schließen verloren.'; }
+    S = L.laden(text);
+    if (!S) {
+      try { localStorage.setItem(KEY_DEFEKT, text); } catch (e) {}
+      S = L.leer();
+      hinweis = 'Die gespeicherten Daten waren nicht lesbar. Eine Kopie bleibt auf dem Gerät, der Verlauf beginnt neu.';
+    }
+  }
+  function sichern() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); }
+    catch (e) { hinweis = 'Speichern hat nicht geklappt. Deine Sätze gehen beim Schließen verloren.'; }
+  }
+
+  function zwei(n) { return (n < 10 ? '0' : '') + n; }
+  function uhrzeit(ms) { var d = new Date(ms); return zwei(d.getHours()) + ':' + zwei(d.getMinutes()); }
+  function datum(ms) { var d = new Date(ms); return zwei(d.getDate()) + '.' + zwei(d.getMonth() + 1) + '.' + d.getFullYear(); }
+  function knopf(tat, text, klasse, wert) {
+    return '<button type="button" class="' + (klasse || '') + '" data-tat="' + tat + '" data-wert="' + (wert || '') + '">' + text + '</button>';
+  }
+  function plan() { return L.PLAN[S.aktiv.tag]; }
+  function uebung() { return plan()[S.aktiv.index]; }
+
+  function startSeite() {
+    var h = '<h1>kindlegym</h1>', a = S.aktiv, letzte = S.verlauf[S.verlauf.length - 1];
+    if (a) {
+      h += '<p>Tag ' + a.tag + ' vom ' + datum(a.datum) + ' läuft noch.</p>' +
+        knopf('seite', 'Training fortsetzen', 'voll', 'training') + knopf('beenden', 'Training beenden');
+    } else {
+      var dran = letzte && letzte.tag === 'A' ? 'B' : 'A';
+      h += letzte ? '<p>Zuletzt: Tag ' + letzte.tag + ' am ' + datum(letzte.datum) + '</p>' : '<p>Womit fängst du an?</p>';
+      ['A', 'B'].forEach(function (t) {
+        h += knopf('starten', 'Tag ' + t, t === dran ? 'voll' : '', t) +
+          '<p>' + L.PLAN[t].map(function (u) { return u.name; }).join(', ') + '</p>';
+      });
+    }
+    return h + knopf('seite', 'Verlauf', '', 'verlauf');
+  }
+
+  function stepper(feld, name, text) {
+    return '<tr class="zeile"><td>' + knopf(feld, '−', '', '-1') + '</td><td class="wert" colspan="2"><small>' + name + '</small>' +
+      text + '</td><td>' + knopf(feld, '+', '', '1') + '</td></tr>';
+  }
+
+  function trainingSeite() {
+    var u = uebung(), liste = L.saetze(S, u.id), alt = L.letztesMal(S, u.id), w = L.vorgabe(S, u);
+    var voll = liste.length >= u.saetze, ende = S.aktiv.index === plan().length - 1;
+    var h = '<table class="kopf"><tr><td>Tag ' + S.aktiv.tag + '</td><td class="rechts">Übung ' + (S.aktiv.index + 1) + ' von ' + plan().length + '</td></tr></table>' +
+      '<h1>' + u.name + '</h1><p>Letztes Mal: ' + (alt ? L.saetzeText(alt) : 'noch nichts') + '</p>' +
+      '<p>Heute: ' + (liste.length ? L.saetzeText(liste) : '–') + '</p>';
+    if (voll) {
+      h += '<p class="satz">Alle ' + u.saetze + ' Sätze geschafft</p>' + knopf(ende ? 'beenden' : 'naechste', ende ? 'Training beenden' : 'Nächste Übung', 'voll');
+    } else {
+      h += '<p class="satz">Satz ' + (liste.length + 1) + ' von ' + u.saetze + '</p><table>' +
+        stepper('kg', 'Gewicht', L.kgText(w.kg)) + stepper('wdh', 'Wiederholungen', w.wdh) + '</table>' + knopf('fertig', 'Satz fertig', 'voll');
+    }
+    h += '<p class="pause" id="pause"></p><table class="fuss"><tr><td>' + knopf('blaettern', 'Zurück', '', '-1') + '</td><td>' +
+      (!ende ? knopf('blaettern', 'Weiter', '', '1') : voll ? '' : knopf('beenden', 'Beenden')) + '</td></tr></table>';
+    if (liste.length) h += knopf('loeschen', 'Letzten Satz löschen', 'leise');
+    return h;
+  }
+
+  function verlaufSeite() {
+    var h = '<h1>Verlauf</h1>', etwas = false;
+    ['A', 'B'].forEach(function (t) {
+      L.PLAN[t].forEach(function (u) {
+        var b = L.bestleistung(S, u.id);
+        if (!b) return;
+        etwas = true;
+        h += '<div class="eintrag"><b>' + u.name + '</b><p>Bestleistung: ' + L.saetzeText([b]) + '</p>';
+        L.einheiten(S, u.id, 3).forEach(function (e) { h += '<p>' + datum(e.datum) + ': ' + L.saetzeText(e.saetze) + '</p>'; });
+        h += '</div>';
+      });
+    });
+    return h + (etwas ? '' : '<p>Noch kein abgeschlossenes Training.</p>') + knopf('seite', 'Zurück', '', 'start');
+  }
+
+  // Nur zwei Bildwechsel pro Pause: einmal die Uhrzeit, einmal das Ende.
+  function pauseZeigen() {
+    var el = document.getElementById('pause'), rest;
+    clearTimeout(uhr);
+    if (!el || !S.aktiv || !S.aktiv.pauseBis) return;
+    rest = S.aktiv.pauseBis - Date.now();
+    if (rest > 0) { el.innerHTML = 'Pause bis ' + uhrzeit(S.aktiv.pauseBis); uhr = setTimeout(pauseZeigen, rest + 50); }
+    else el.innerHTML = 'Pause vorbei';
+  }
+
+  function zeigen(nachOben) {
+    if (seite === 'training' && !S.aktiv) seite = 'start';
+    app.innerHTML = (hinweis ? '<div class="warnung">' + hinweis + '</div>' : '') +
+      (seite === 'training' ? trainingSeite() : seite === 'verlauf' ? verlaufSeite() : startSeite());
+    if (nachOben) window.scrollTo(0, 0);
+    pauseZeigen();
+  }
+
+  // Doppeltipp auf "Satz fertig" darf nicht gleich den Knopf treffen, der danach dort steht.
+  function zuSchnell() { var d = Date.now() - S.aktiv.letzterTipp; return d >= 0 && d < 1500; }
+
+  var taten = {
+    seite: function (w) { seite = w; },
+    starten: function (w) { L.starten(S, w, Date.now()); seite = 'training'; },
+    kg: function (w) { L.aendern(S, uebung(), 'kg', +w); },
+    wdh: function (w) { L.aendern(S, uebung(), 'wdh', +w); },
+    fertig: function () { L.satzFertig(S, uebung(), Date.now()); },
+    loeschen: function () { L.satzLoeschen(S, uebung()); },
+    naechste: function () { if (!zuSchnell()) S.aktiv.index++; },
+    blaettern: function (w) {
+      var i = S.aktiv.index + (+w);
+      if (i < 0) seite = 'start'; else if (i < plan().length) S.aktiv.index = i;
+    },
+    beenden: function () { if (!zuSchnell()) { L.beenden(S); seite = 'start'; } }
+  };
+
+  app.addEventListener('click', function (ev) {
+    var b = ev.target, tat;
+    while (b && b !== app && !b.getAttribute('data-tat')) b = b.parentNode;
+    if (!b || b === app) return;
+    tat = b.getAttribute('data-tat');
+    taten[tat](b.getAttribute('data-wert'));
+    sichern();
+    zeigen(tat !== 'kg' && tat !== 'wdh');
+  });
+  // Nach dem Aufwachen stimmt der Timer nicht mehr.
+  document.addEventListener('visibilitychange', pauseZeigen);
+
+  lesen();
+  if (S.aktiv) seite = 'training';
+  zeigen();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')['catch'](function () {});
+})();
+</script>
+</body>
+</html>
